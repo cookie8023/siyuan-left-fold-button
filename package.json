@@ -1,6 +1,6 @@
 {
   "name": "siyuan-left-fold-button",
-  "version": "1.3.9",
+  "version": "1.4.0",
   "private": true,
   "description": "为引述块、超级块等没有原生折叠箭头的块添加一个仅在悬停首行时显示的左侧折叠按钮，点击即可折叠或展开并与原生状态同步，不遮挡块标和插入按钮。",
   "author": "cookie8023",

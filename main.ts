@@ -95,7 +95,10 @@ export default class LeftFoldButtonPlugin extends Plugin {
   ]);
 
   async onload(): Promise<void> {
-    this.configureCustomTypes();
+    if (this.compareKernelVersion("3.9.1") >= 0) {
+      // 思源 3.9.1 起原生 gutter 已为提示块提供折叠按钮，不再重复添加
+      this.customTypes.delete("NodeCallout");
+    }
     this.setupSetting();
     this.bindEditorEvents();
 
@@ -133,18 +136,6 @@ export default class LeftFoldButtonPlugin extends Plugin {
   // 版本适配：标题、列表项始终使用原生折叠；提示块在 3.9.1+ 已有原生折叠箭头
   // ---------------------------------------------------------------------------
 
-  private configureCustomTypes(): void {
-    this.customTypes = new Set<FoldableType>([
-      "NodeBlockquote",
-      "NodeCallout",
-      "NodeSuperBlock",
-    ]);
-    if (this.compareKernelVersion("3.9.1") >= 0) {
-      // 思源 3.9.1 起原生 gutter 已为提示块（NodeCallout）提供折叠按钮，不再重复添加
-      this.customTypes.delete("NodeCallout");
-    }
-  }
-
   private compareKernelVersion(target: string): number {
     const raw = String(
       (window as unknown as { siyuan?: { config?: { system?: { kernelVersion?: string } } } })
@@ -180,13 +171,13 @@ export default class LeftFoldButtonPlugin extends Plugin {
       title: this.t("enableLeftFold", "启用左侧折叠按钮"),
       description: this.t(
         "enableLeftFoldDesc",
-        "为原生未提供折叠箭头的块（引述块、超级块，以及旧版中的提示块）启用悬停折叠按钮：默认隐藏，悬停到块上时显示与原生标题折叠箭头同样式的按钮；标题、列表项继续使用思源原生折叠。",
+        "为原生未提供折叠箭头的块（引述块、超级块，以及旧版中的提示块）启用悬停折叠按钮：默认隐藏，仅在悬停到块首行时显示；标题、列表项继续使用思源原生折叠。",
       ),
       direction: "row",
       createActionElement: () => {
         const input = document.createElement("input");
         input.type = "checkbox";
-        input.className = "b3-switch sfb-setting-switch";
+        input.className = "b3-switch";
         input.checked = this.enabled;
         input.setAttribute("aria-label", this.t("enableLeftFold", "启用左侧折叠按钮"));
         input.addEventListener("change", () => {
@@ -327,7 +318,6 @@ export default class LeftFoldButtonPlugin extends Plugin {
     // 独立覆盖层：绝对定位在 .protyle 内，不参与文档流，不影响任何原生布局
     const layer = document.createElement("div");
     layer.className = "sfb-gutter-layer";
-    layer.dataset.sfbLayer = "true";
     const track = document.createElement("div");
     track.className = "sfb-gutter-track";
     layer.appendChild(track);
@@ -458,10 +448,15 @@ export default class LeftFoldButtonPlugin extends Plugin {
 
     state.observer.disconnect();
     state.resizeObserver?.disconnect();
-    if (state.refreshRaf) cancelAnimationFrame(state.refreshRaf);
-    if (state.trackRaf) cancelAnimationFrame(state.trackRaf);
-    if (state.gutterSyncRaf) cancelAnimationFrame(state.gutterSyncRaf);
-    if (state.hoverRecheckRaf) cancelAnimationFrame(state.hoverRecheckRaf);
+    for (const field of [
+      "refreshRaf",
+      "trackRaf",
+      "gutterSyncRaf",
+      "hoverRecheckRaf",
+    ] as const) {
+      if (state[field]) cancelAnimationFrame(state[field]);
+      state[field] = 0;
+    }
     state.pointerX = null;
     state.pointerY = null;
     for (const dispose of state.disposers) {
@@ -517,6 +512,30 @@ export default class LeftFoldButtonPlugin extends Plugin {
       if (node.querySelector("[data-node-id]")) return true;
     }
     return false;
+  }
+
+  private getDirectChildren(el: HTMLElement): HTMLElement[] {
+    return Array.from(el.querySelectorAll<HTMLElement>(":scope > [data-node-id]"));
+  }
+
+  private getFirstChild(el: HTMLElement): HTMLElement | null {
+    return el.querySelector<HTMLElement>(":scope > [data-node-id]");
+  }
+
+  private hasNativeButton(
+    buttons: HTMLElement[],
+    id: string | null,
+    type: string | null,
+  ): boolean {
+    return (
+      !!id &&
+      !!type &&
+      buttons.some(
+        (button) =>
+          button.getAttribute("data-node-id") === id &&
+          button.getAttribute("data-type") === type,
+      )
+    );
   }
 
   private scheduleRefresh(state: EditorState): void {
@@ -611,7 +630,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
 
       record.button.style.left = `${left}px`;
       record.button.style.top = `${baseY - BUTTON_HEIGHT / 2}px`;
-      this.updateButtonDodge(state, record);
+      this.updateButtonActive(state, record);
 
       // 处理乐观状态：若 DOM 已追上目标状态，清除 pending 并同步真实状态
       let displayFolded = folded;
@@ -639,7 +658,6 @@ export default class LeftFoldButtonPlugin extends Plugin {
       }
     }
 
-    state.layer.classList.toggle("sfb-gutter-layer--empty", nextIds.size === 0);
     this.updateTrack(state);
   }
 
@@ -694,15 +712,12 @@ export default class LeftFoldButtonPlugin extends Plugin {
   // 悬停显示：默认隐藏箭头，仅在悬停到受支持块所在行时显示在原生块标左侧空槽
   // ---------------------------------------------------------------------------
 
-  /** 刷新单个箭头的显隐与位置：仅当前悬停行或指针停留的箭头显示，并固定在原生图标左侧空槽 */
-  private updateButtonDodge(state: EditorState, record: ButtonRecord): void {
+  /** 刷新单个箭头的显隐与位置：仅在当前悬停行或指针停留时显示 */
+  private updateButtonActive(state: EditorState, record: ButtonRecord): void {
     const active =
       state.hoverBlockId === record.id || state.hoverTargetId === record.id;
-    // --active 控制显隐与可点击，--dodge 负责左移到原生块标左侧空槽（304~320px）
     record.button.classList.toggle("sfb-toggle--active", active);
-    record.button.classList.toggle("sfb-toggle--dodge", active);
-    // 指针停在箭头上时，折叠/展开事务可能把原生 gutter 隐藏；
-    // 主动让原生 gutter 重新渲染，保持“折叠箭头 + 原生块标”始终同时显示。
+    // 指针停在箭头上时，折叠/展开事务可能把原生 gutter 隐藏，主动重新渲染以保持两边同时显示
     if (active && state.hoverBlockId === record.id) {
       this.scheduleNativeGutterSync(state);
     }
@@ -717,11 +732,19 @@ export default class LeftFoldButtonPlugin extends Plugin {
       state.nativeSyncRequest = null;
       if (request) {
         const record = state.buttons.get(request.recordId);
-        if (record && record.el.isConnected && request.childEl.isConnected) {
+        if (record?.el.isConnected && request.childEl.isConnected) {
           this.syncNativeGutterToChild(state, record, request.childEl);
         }
       }
-      this.ensureNativeGutterVisible(state);
+      const hoverId = state.hoverBlockId;
+      const hoverRecord = hoverId ? state.buttons.get(hoverId) : undefined;
+      if (hoverRecord?.el.isConnected) {
+        this.syncNativeGutterToChild(
+          state,
+          hoverRecord,
+          this.getFirstChild(hoverRecord.el) ?? hoverRecord.el,
+        );
+      }
     });
   }
 
@@ -758,9 +781,9 @@ export default class LeftFoldButtonPlugin extends Plugin {
 
   /**
    * 让原生 gutter 与插件箭头显示同一行：
-   * - 首行：必须显示父级块标（如引述块的 99）和首个子块标；
+   * - 首行：父级块标 + 首个子块标；
    * - 后续子块：只显示该子块标，不保留上一行的父级块标；
-   * - 原生已经显示目标行时不重复 render，避免无谓重绘。
+   * - 原生已经显示目标行时不重复 render。
    */
   private syncNativeGutterToChild(
     state: EditorState,
@@ -770,41 +793,34 @@ export default class LeftFoldButtonPlugin extends Plugin {
     if (state.destroyed || !this.enabled) return;
     const gutter = state.protyle.gutter;
     const element = gutter?.element;
-    if (!gutter || !element || !element.isConnected) return;
+    if (!gutter || !element?.isConnected) return;
 
-    const first = record.el.querySelector<HTMLElement>(":scope > [data-node-id]");
+    const first = this.getFirstChild(record.el);
     const isFirst = !first || childEl === first;
     const buttons = this.getVisibleNativeButtons(element);
-    const hasParent = buttons.some(
-      (button) =>
-        button.getAttribute("data-node-id") === record.id &&
-        button.getAttribute("data-type") === record.type,
-    );
-    const childId = childEl.getAttribute("data-node-id");
-    const childType = childEl.getAttribute("data-type");
-    const hasChild =
-      !!childId &&
-      buttons.some(
-        (button) =>
-          button.getAttribute("data-node-id") === childId &&
-          button.getAttribute("data-type") === childType,
-      );
+    const hasParent = this.hasNativeButton(buttons, record.id, record.type);
 
     if (record.type === "NodeCallout") {
-      // 旧版提示块的原生 gutter 可能没有父级折叠块标，只按内容子块判断是否已显示
+      // 旧版提示块的原生 gutter 可能没有父级折叠块标，只按内容子块判断
       const blockIds = new Set<string>([record.id]);
       record.el.querySelectorAll<HTMLElement>("[data-node-id]").forEach((node) => {
         const nodeId = node.getAttribute("data-node-id");
         if (nodeId) blockIds.add(nodeId);
       });
-      const hasCurrentBlockButton = buttons.some((button) =>
-        blockIds.has(button.getAttribute("data-node-id") ?? ""),
-      );
-      if (hasCurrentBlockButton) return;
+      if (
+        buttons.some((button) => blockIds.has(button.getAttribute("data-node-id") ?? ""))
+      ) {
+        return;
+      }
     } else if (isFirst) {
       if (hasParent) return;
-    } else if (!hasParent && (hasChild || buttons.length === 0)) {
-      return;
+    } else {
+      const hasChild = this.hasNativeButton(
+        buttons,
+        childEl.getAttribute("data-node-id"),
+        childEl.getAttribute("data-type"),
+      );
+      if (!hasParent && (hasChild || buttons.length === 0)) return;
     }
 
     const target = isFirst ? (first ?? childEl) : childEl;
@@ -821,52 +837,26 @@ export default class LeftFoldButtonPlugin extends Plugin {
     }
   }
 
-  /**
-   * 指针停留在插件箭头上时，若原生 gutter 被折叠事务隐藏或只剩子块标，
-   * 调用思源原生 gutter.render 重新显示当前块的原生块标，避免只剩折叠箭头。
-   */
-  private ensureNativeGutterVisible(state: EditorState): void {
-    if (state.destroyed || !this.enabled) return;
-    const id = state.hoverBlockId;
-    if (!id) return;
-    const record = state.buttons.get(id);
-    if (!record || !record.el.isConnected) return;
-    const target =
-      record.el.querySelector<HTMLElement>(":scope > [data-node-id]") ?? record.el;
-    this.syncNativeGutterToChild(state, record, target);
-  }
-
   private setHoverBlock(state: EditorState, id: string | null): void {
-    const nextId = id && state.buttons.has(id) ? id : null;
-    if (state.hoverBlockId === nextId) return;
-
-    const previousId = state.hoverBlockId;
-    state.hoverBlockId = nextId;
-
-    if (previousId) {
-      const previous = state.buttons.get(previousId);
-      if (previous) this.updateButtonDodge(state, previous);
-    }
-    if (nextId) {
-      const next = state.buttons.get(nextId);
-      if (next) this.updateButtonDodge(state, next);
-    }
+    this.setHoverState(state, "hoverBlockId", id);
   }
 
   private setHoverTarget(state: EditorState, id: string | null): void {
+    this.setHoverState(state, "hoverTargetId", id);
+  }
+
+  private setHoverState(
+    state: EditorState,
+    field: "hoverBlockId" | "hoverTargetId",
+    id: string | null,
+  ): void {
     const nextId = id && state.buttons.has(id) ? id : null;
-    if (state.hoverTargetId === nextId) return;
-
-    const previousId = state.hoverTargetId;
-    state.hoverTargetId = nextId;
-
-    if (previousId) {
-      const previous = state.buttons.get(previousId);
-      if (previous) this.updateButtonDodge(state, previous);
-    }
-    if (nextId) {
-      const next = state.buttons.get(nextId);
-      if (next) this.updateButtonDodge(state, next);
+    const previousId = state[field];
+    if (previousId === nextId) return;
+    state[field] = nextId;
+    for (const changedId of [previousId, nextId]) {
+      const record = changedId ? state.buttons.get(changedId) : undefined;
+      if (record) this.updateButtonActive(state, record);
     }
   }
 
@@ -887,30 +877,24 @@ export default class LeftFoldButtonPlugin extends Plugin {
 
     for (const record of state.buttons.values()) {
       if (!record.button.isConnected || !record.el.isConnected) continue;
-      const hasParent = buttons.some(
-        (button) =>
-          button.getAttribute("data-node-id") === record.id &&
-          button.getAttribute("data-type") === record.type,
-      );
-      if (!hasParent) continue;
+      if (!this.hasNativeButton(buttons, record.id, record.type)) continue;
+      if (record.type === "NodeCallout") return record.id;
 
-      if (record.type === "NodeCallout") {
-        // 旧版提示块的原生 gutter 只显示父级块标，无需再匹配内容子块
+      const first = this.getFirstChild(record.el);
+      if (!first) {
+        if (buttons.length === 1) return record.id;
+        continue;
+      }
+      if (
+        this.hasNativeButton(
+          buttons,
+          first.getAttribute("data-node-id"),
+          first.getAttribute("data-type"),
+        ) ||
+        buttons.length === 1
+      ) {
         return record.id;
       }
-
-      const first = record.el.querySelector<HTMLElement>(
-        ":scope > [data-node-id]",
-      );
-      if (!first) return buttons.length === 1 ? record.id : null;
-      const firstId = first.getAttribute("data-node-id");
-      const firstType = first.getAttribute("data-type");
-      const hasFirstChild = buttons.some(
-        (button) =>
-          button.getAttribute("data-node-id") === firstId &&
-          button.getAttribute("data-type") === firstType,
-      );
-      if (hasFirstChild || buttons.length === 1) return record.id;
     }
     return null;
   }
@@ -1029,9 +1013,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
       if (id && state.buttons.has(id)) {
         const record = state.buttons.get(id)!;
         const type = record.type;
-        const first = record.el.querySelector<HTMLElement>(
-          ":scope > [data-node-id]",
-        );
+        const first = this.getFirstChild(record.el);
 
         if (type !== "NodeCallout") {
           // 直接落在首个子块内容上：立即显示，继续交给原生 gutter 自行刷新
@@ -1073,13 +1055,9 @@ export default class LeftFoldButtonPlugin extends Plugin {
       if (slotId) {
         this.setHoverTarget(state, slotId);
         const record = state.buttons.get(slotId);
-        if (record) {
-          const first = record.el.querySelector<HTMLElement>(
-            ":scope > [data-node-id]",
-          );
-          if (first) {
-            this.setNativeSyncRequest(state, { recordId: slotId, childEl: first });
-          }
+        const first = record ? this.getFirstChild(record.el) : null;
+        if (first) {
+          this.setNativeSyncRequest(state, { recordId: slotId, childEl: first });
         }
         return;
       }
@@ -1102,18 +1080,11 @@ export default class LeftFoldButtonPlugin extends Plugin {
     el: HTMLElement,
     target: Element,
   ): HTMLElement | null {
-    for (const child of Array.from(
-      el.querySelectorAll<HTMLElement>(":scope > [data-node-id]"),
-    )) {
-      if (child.contains(target)) return child;
-    }
-    return null;
+    return this.getDirectChildren(el).find((child) => child.contains(target)) ?? null;
   }
 
   private findChildAtY(record: ButtonRecord, clientY: number): HTMLElement | null {
-    const children = Array.from(
-      record.el.querySelectorAll<HTMLElement>(":scope > [data-node-id]"),
-    ).filter((child) => {
+    const children = this.getDirectChildren(record.el).filter((child) => {
       const rect = child.getBoundingClientRect();
       return rect.height > 0 && window.getComputedStyle(child).display !== "none";
     });
@@ -1204,7 +1175,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
       return inRectY(first.getBoundingClientRect());
     }
 
-    const first = el.querySelector<HTMLElement>(":scope > [data-node-id]");
+    const first = this.getFirstChild(el);
     if (!first) return false;
     if (first.contains(target)) return true;
 
@@ -1236,21 +1207,15 @@ export default class LeftFoldButtonPlugin extends Plugin {
   }
 
   private hasFoldableChildren(el: HTMLElement, type: FoldableType): boolean {
-    switch (type) {
-      case "NodeBlockquote":
-        // 引述块折叠后隐藏第二个及之后的子块，至少需要两个子块才有折叠效果
-        return el.querySelectorAll(":scope > [data-node-id]").length >= 2;
-      case "NodeCallout":
-        // 提示块折叠后隐藏整个 .callout-content，至少有一个内容子块即可
-        return (
-          el.querySelectorAll(":scope > .callout-content > [data-node-id]").length >= 1
-        );
-      case "NodeSuperBlock":
-        // 与思源原生可折叠判定一致：超级块至少两个子块
-        return el.querySelectorAll(":scope > [data-node-id]").length >= 2;
-      default:
-        return false;
+    if (type === "NodeCallout") {
+      return (
+        el.querySelectorAll(":scope > .callout-content > [data-node-id]").length >= 1
+      );
     }
+    if (type === "NodeBlockquote" || type === "NodeSuperBlock") {
+      return this.getDirectChildren(el).length >= 2;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------------------
@@ -1268,7 +1233,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
     }
 
     // 引述块 / 超级块：对齐首个可见子块的首行
-    const first = el.querySelector<HTMLElement>(":scope > [data-node-id]");
+    const first = this.getFirstChild(el);
     if (first) {
       const firstRect = first.getBoundingClientRect();
       if (firstRect.height > 0) {
@@ -1301,23 +1266,19 @@ export default class LeftFoldButtonPlugin extends Plugin {
     this.updateButtonAppearance(record.button, targetFolded);
 
     // 非标题块使用 setAttrs 写入/清除 fold 属性，与思源原生折叠状态保持一致
-    const doOperations = [
-      {
+    const foldData = (folded: boolean): IOperation =>
+      ({
         action: "setAttrs",
         id,
-        data: JSON.stringify({ fold: targetFolded ? "1" : "" }),
-      } as unknown as IOperation,
-    ];
-    const undoOperations = [
-      {
-        action: "setAttrs",
-        id,
-        data: JSON.stringify({ fold: targetFolded ? "" : "1" }),
-      } as unknown as IOperation,
-    ];
+        data: JSON.stringify({ fold: folded ? "1" : "" }),
+      }) as unknown as IOperation;
+    const undoOperations = [foldData(!targetFolded)];
 
     try {
-      const result = state.editor.transaction(doOperations, undoOperations) as unknown;
+      const result = state.editor.transaction(
+        [foldData(targetFolded)],
+        undoOperations,
+      ) as unknown;
       if (result && typeof (result as Promise<void>).catch === "function") {
         (result as Promise<void>).catch((error: unknown) => {
           this.handleToggleError(state, id, error);
