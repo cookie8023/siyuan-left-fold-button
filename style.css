@@ -1,0 +1,100 @@
+/* 左侧折叠按钮：复用思源原生 gutter 折叠按钮的尺寸、图标与主题变量，自动跟随深色/浅色主题 */
+
+/* 覆盖在 .protyle 上的独立层，不参与文档流；z-index: 2 略高于原生 gutter(1)、低于面包屑(5) */
+.sfb-gutter-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 内容滚动时整体平移此轨道，避免每个按钮重复计算坐标 */
+.sfb-gutter-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* 按钮几何与思源原生 .protyle-gutters button 保持一致：16×34，padding 4px 3px */
+.sfb-toggle {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 34px;
+  margin: 0;
+  padding: 4px 3px;
+  border: 0;
+  background-color: transparent;
+  color: var(--b3-theme-on-surface-light, currentColor);
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 悬停避让：鼠标移到块内容或原生 gutter 图标上时，箭头左移 50px 到原生块标
+   左侧的空白槽位（304~320px），原生“块标(326~348) + 子块标(348~370)”完全保留，
+   互不重叠、互不抢点击区域；鼠标离开后回到与原生标题折叠箭头同列的原位（354~370）。 */
+.sfb-toggle--dodge {
+  transform: translateX(-50px);
+}
+
+/* 与原生 gutter 按钮一致的 20×20 圆角悬停底色 */
+.sfb-toggle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--b3-border-radius, 4px);
+  background-color: var(--b3-list-icon-hover, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--b3-color-transition, 0.15s ease);
+  z-index: 1;
+}
+
+.sfb-toggle:hover::before,
+.sfb-toggle:focus-visible::before {
+  opacity: 1;
+}
+
+/* 图标尺寸、颜色、旋转方向完全复刻原生折叠按钮的 #iconPlay SVG：
+   - 展开：旋转 90° 指向下方
+   - 折叠：不旋转指向右方
+   折叠状态不再使用主题主色（蓝色），仍为原生灰色 */
+.sfb-toggle__icon {
+  position: relative;
+  z-index: 2;
+  display: block;
+  flex-shrink: 0;
+  width: 10px;
+  height: calc(var(--b3-font-size-editor, 16px) * 1.625);
+  color: var(--b3-theme-on-surface-light, currentColor);
+  transform: rotate(90deg);
+  pointer-events: none;
+  transition: color var(--b3-color-transition, 0.15s ease);
+}
+
+.sfb-toggle[data-folded="true"] .sfb-toggle__icon {
+  transform: rotate(0deg);
+}
+
+.sfb-toggle:hover .sfb-toggle__icon,
+.sfb-toggle:focus-visible .sfb-toggle__icon {
+  color: var(--b3-theme-on-surface, currentColor);
+}
+
+.sfb-toggle:focus-visible {
+  outline: none;
+}

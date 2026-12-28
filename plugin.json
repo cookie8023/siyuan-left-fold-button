@@ -1,0 +1,24 @@
+{
+  "name": "siyuan-left-fold-button",
+  "author": "cookie8023",
+  "url": "https://github.com/cookie8023/siyuan-left-fold-button",
+  "version": "1.3.4",
+  "minAppVersion": "3.9.0",
+  "backends": ["all"],
+  "frontends": ["all"],
+  "disabledInPublish": false,
+  "displayName": {
+    "default": "Left Fold Button",
+    "zh-CN": "左侧折叠按钮"
+  },
+  "description": {
+    "default": "Add a left-side fold button to blocks without native folding, such as blockquotes and superblocks. Click to fold or expand, synced with SiYuan's native state. The button moves aside on hover so native block icons and insert buttons stay usable. Supports light and dark themes and can be turned off in settings.",
+    "zh-CN": "为引述块、超级块等没有原生折叠箭头的块添加左侧折叠按钮。点击即可折叠或展开，并与原生状态同步；悬停时自动让位，不遮挡块标和插入按钮；支持深浅主题，可在设置中关闭。"
+  },
+  "readme": {
+    "default": "README.md",
+    "zh-CN": "README.zh-CN.md"
+  },
+  "keywords": ["折叠", "左侧折叠", "折叠按钮", "引述块", "超级块", "fold", "gutter"],
+  "icon": "icon.png"
+}

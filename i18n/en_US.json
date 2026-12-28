@@ -1,0 +1,8 @@
+{
+  "enableLeftFold": "Enable left gutter fold buttons",
+  "enableLeftFoldDesc": "Show fold buttons for blocks without native folding, such as blockquotes and superblocks. Turning this off hides the buttons immediately without changing document content.",
+  "collapseBlock": "Collapse",
+  "expandBlock": "Expand",
+  "foldFailed": "Failed to toggle fold state",
+  "saveFailed": "Failed to save the left fold button setting"
+}

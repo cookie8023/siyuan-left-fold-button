@@ -1,0 +1,34 @@
+{
+  "name": "siyuan-left-fold-button",
+  "version": "1.3.4",
+  "private": true,
+  "description": "为引述块、超级块等没有原生折叠箭头的块添加左侧折叠按钮。点击即可折叠或展开，并与原生状态同步；悬停时自动让位，不遮挡块标和插入按钮；支持深浅主题，可在设置中关闭。",
+  "author": "cookie8023",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cookie8023/siyuan-left-fold-button.git"
+  },
+  "homepage": "https://github.com/cookie8023/siyuan-left-fold-button#readme",
+  "bugs": {
+    "url": "https://github.com/cookie8023/siyuan-left-fold-button/issues"
+  },
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "siyuan",
+    "plugin",
+    "fold",
+    "gutter"
+  ],
+  "devDependencies": {
+    "adm-zip": "^0.6.1",
+    "esbuild": "^0.28.2",
+    "siyuan": "1.3.1",
+    "typescript": "^7.1.2"
+  }
+}
