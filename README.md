@@ -2,7 +2,7 @@
 
 Add a left-side fold button for blocks in SiYuan that have no native fold arrow, such as blockquotes and superblocks.
 
-Click to collapse or expand. The button matches the native heading fold arrow and stays in sync with SiYuan's native fold state. The button is hidden by default and appears to the left of the native block icons on hover, so it never covers block icons or insert buttons. Supports light and dark themes and can be turned off in settings.
+Click to collapse or expand. The button matches the native heading fold arrow and stays in sync with SiYuan's native fold state. The button is hidden by default and appears in the empty slot to the left of the native block icons when hovering the first line of a supported block, so it never covers block icons or insert buttons. Supports light and dark themes and can be turned off in settings.
 
 ## Features
 
@@ -13,7 +13,7 @@ Click to collapse or expand. The button matches the native heading fold arrow an
 - **Style and interaction**
   - Same style as the native heading fold arrow: ▼ when expanded, ▶ when collapsed.
   - Uses SiYuan theme variables and adapts to light and dark themes.
-  - Hidden by default; appears in the empty slot to the left of native block icons only when hovering the first line (first content block) of a supported block, appearing together with the native block icons. It does not show when hovering later paragraphs or other child blocks. It never covers block icons, child block icons, the insert line or the "Insert block below" + button, and hides after the pointer leaves instead of staying on the page.
+  - Hidden by default; appears in the empty slot to the left of native block icons only when hovering the first line (first content block) of a supported block, showing and hiding together with the native block icons. Hovering native block icons, the narrow gap between the icons and the block content, or the block's left edge also keeps them in sync. It does not show when hovering later paragraphs or other child blocks. It never covers block icons, child block icons, the insert line or the "Insert block below" + button, and hides after the pointer leaves instead of staying on the page.
   - After collapsing or expanding, the fold arrow and native block icons remain visible together under the pointer, instead of leaving only the fold button.
 - **State sync**
   - Clicking the button changes SiYuan's native fold state, fully in sync with the native fold arrow and folding logic.
