@@ -9,20 +9,11 @@
   pointer-events: none;
 }
 
-/* 内容滚动时整体平移此轨道，避免每个按钮重复计算坐标 */
-.sfb-gutter-track {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 0;
-  pointer-events: none;
-  will-change: transform;
-}
-
 /* 按钮几何与思源原生 .protyle-gutters button 保持一致：16×34，padding 4px 3px */
 .sfb-toggle {
   position: absolute;
+  left: 0;
+  top: 0;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -42,12 +33,11 @@
   -webkit-user-select: none;
 }
 
-/* 仅悬停对应块时显示箭头：固定在原生块标左侧的空白槽位（304~320px），与原生块标同时出现，指针离开后隐藏 */
+/* 仅当原生 gutter 显示该块首行块标时显示箭头：位置由原生块标实时矩形决定，紧贴其左侧 */
 .sfb-toggle--active {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: translateX(-50px);
 }
 
 /* 与原生 gutter 按钮一致的 20×20 圆角悬停底色 */
