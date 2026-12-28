@@ -2,7 +2,7 @@
   "name": "siyuan-left-fold-button",
   "author": "cookie8023",
   "url": "https://github.com/cookie8023/siyuan-left-fold-button",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "minAppVersion": "3.9.0",
   "backends": ["all"],
   "frontends": ["all"],

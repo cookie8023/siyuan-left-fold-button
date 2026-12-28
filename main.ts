@@ -917,8 +917,12 @@ export default class LeftFoldButtonPlugin extends Plugin {
       const normalLeft = layerLeft + parseFloat(record.button.style.left || "0");
       const blockRect = record.el.getBoundingClientRect();
       if (clientX < normalLeft - 80 || clientX > blockRect.left) continue;
-      // 纵向覆盖块顶部到首行底部（含首行上方内边距），与“首行悬停”判定保持一致
-      if (clientY < blockRect.top || clientY > rect.bottom) continue;
+      // 纵向覆盖块顶部到首行底部（含首行上方内边距）；折叠后的块整体可见区域都算首行
+      const hitBottom =
+        record.el.getAttribute("fold") === "1"
+          ? Math.max(rect.bottom, blockRect.bottom)
+          : rect.bottom;
+      if (clientY < blockRect.top || clientY > hitBottom) continue;
       const distance = Math.abs(rect.top + rect.height / 2 - clientY);
       if (distance < bestDistance) {
         bestId = id;
@@ -1069,6 +1073,16 @@ export default class LeftFoldButtonPlugin extends Plugin {
           recordId: row.record.id,
           childEl: row.childEl,
         });
+        return;
+      }
+      // 块与块之间的空隙：原生 gutter 可能仍停留在上一个块的首行块标，
+      // 按原生当前实际显示的块标反推折叠箭头，保证二者同时显示或同时隐藏
+      const gutterEl = state.protyle.gutter?.element;
+      if (gutterEl?.isConnected) {
+        this.setHoverTarget(
+          state,
+          this.findButtonIdForNativeGutter(state, gutterEl),
+        );
       }
       return;
     }
@@ -1155,6 +1169,8 @@ export default class LeftFoldButtonPlugin extends Plugin {
     target: Element,
     clientY: number,
   ): boolean {
+    // 已折叠的块只显示首行内容，整个可见区域都属于首行
+    if (el.getAttribute("fold") === "1") return true;
     const inRectY = (rect: DOMRect): boolean =>
       rect.height > 0 && clientY >= rect.top && clientY <= rect.bottom;
 
