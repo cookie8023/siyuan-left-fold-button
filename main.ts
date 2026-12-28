@@ -845,12 +845,17 @@ export default class LeftFoldButtonPlugin extends Plugin {
 
     this.setHoverBlock(state, null);
 
-    // 指针位于块内容上：从内到外取最近一个由插件负责的可折叠块
+    // 指针位于块内容上：从内到外取最近一个由插件负责的可折叠块；
+    // 仅当指针位于该块的首行（首个内容子块）时才显示箭头，与原生块标同时出现，
+    // 悬停块内后续段落或其他子块时不显示。
     let block = target.closest<HTMLElement>(FOLDABLE_SELECTOR);
     while (block) {
       const id = block.getAttribute("data-node-id");
       if (id && state.buttons.has(id)) {
-        this.setHoverTarget(state, id);
+        const type = block.getAttribute("data-type") as FoldableType | null;
+        const hit =
+          !!type && this.isFirstLineHit(block, type, target, event.clientY);
+        this.setHoverTarget(state, hit ? id : null);
         return;
       }
       block = block.parentElement?.closest<HTMLElement>(FOLDABLE_SELECTOR) ?? null;
@@ -871,6 +876,52 @@ export default class LeftFoldButtonPlugin extends Plugin {
   // ---------------------------------------------------------------------------
   // 可折叠块判定（仅处理原生没有折叠箭头的块）
   // ---------------------------------------------------------------------------
+
+  /**
+   * 判断指针是否位于块的首行区域：
+   * - 引述块 / 超级块：仅首个内容子块（首行及其自动换行）命中，后续子块不命中；
+   * - 提示块：仅标题行（.callout-info）命中；旧版无标题行时取首个内容子块。
+   * 与原生块标仅悬停首行时显示的行为保持一致。
+   */
+  private isFirstLineHit(
+    el: HTMLElement,
+    type: FoldableType,
+    target: Element,
+    clientY: number,
+  ): boolean {
+    const inRectY = (rect: DOMRect): boolean =>
+      rect.height > 0 && clientY >= rect.top && clientY <= rect.bottom;
+
+    if (type === "NodeCallout") {
+      const info = el.querySelector<HTMLElement>(":scope > .callout-info");
+      if (info) {
+        if (info.contains(target)) return true;
+        if (target !== el) return false;
+        const infoRect = info.getBoundingClientRect();
+        return inRectY(infoRect);
+      }
+      const first = el.querySelector<HTMLElement>(
+        ":scope > .callout-content > [data-node-id]",
+      );
+      if (!first) return false;
+      if (first.contains(target)) return true;
+      if (target !== el) return false;
+      return inRectY(first.getBoundingClientRect());
+    }
+
+    const first = el.querySelector<HTMLElement>(":scope > [data-node-id]");
+    if (!first) return false;
+    if (first.contains(target)) return true;
+
+    // 指针落在其他子块（例如超级块另一列、引述块后续段落）内时直接判定不命中；
+    // 只有落在块自身的外边距/边框上时才按首个内容子块的纵向范围兜底。
+    let current: Element | null = target;
+    while (current && current !== el) {
+      if (current.parentElement === el) return false;
+      current = current.parentElement;
+    }
+    return inRectY(first.getBoundingClientRect());
+  }
 
   private isMainEditorBlock(el: HTMLElement, root: HTMLElement): boolean {
     const closestWysiwyg = el.closest(".protyle-wysiwyg");
