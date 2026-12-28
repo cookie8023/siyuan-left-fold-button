@@ -2,7 +2,7 @@
   "name": "siyuan-left-fold-button",
   "author": "cookie8023",
   "url": "https://github.com/cookie8023/siyuan-left-fold-button",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "minAppVersion": "3.9.0",
   "backends": ["all"],
   "frontends": ["all"],
@@ -16,8 +16,8 @@
     "zh-CN": "为引述块、超级块等没有原生折叠箭头的块添加左侧折叠按钮。按钮显隐完全跟随原生块标：原生 gutter 显示该块首行块标时同步显示在父级块标左侧，原生切到后续行或隐藏时同步隐藏；点击即可折叠或展开并与原生状态同步，不遮挡块标和插入按钮，支持深浅主题，可在设置中关闭。"
   },
   "readme": {
-    "default": "README.md",
-    "zh-CN": "README.zh-CN.md"
+    "default": "README.en.md",
+    "zh-CN": "README.md"
   },
   "keywords": ["折叠", "左侧折叠", "折叠按钮", "引述块", "超级块", "fold", "gutter"],
   "icon": "icon.png"

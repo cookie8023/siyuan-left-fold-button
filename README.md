@@ -1,37 +1,40 @@
-# Left Fold Button (SiYuan Left Fold Button)
+# 左侧折叠按钮（SiYuan Left Fold Button）
 
-Add a left-side fold button for blocks in SiYuan that have no native fold arrow, such as blockquotes and superblocks.
+[English](README.en.md)
 
-Click to collapse or expand. The button matches the native heading fold arrow and stays in sync with SiYuan's native fold state. Its visibility mirrors the native block icons: it appears to the left of the parent block icon whenever the native gutter shows the block's first-line icons, and hides when the native gutter switches to a later line or hides. It never covers block icons or insert buttons. Supports light and dark themes and can be turned off in settings.
+为思源笔记中没有原生折叠箭头的块（如引述块、超级块）添加左侧折叠按钮。
 
-## Features
+点击即可折叠或展开，按钮样式与原生标题的折叠箭头一致，状态与原生折叠保持同步。按钮显隐完全跟随原生块标：原生显示该块首行块标时同步显示在父级块标左侧，原生切到后续行或隐藏时同步隐藏，不遮挡块标和插入按钮；支持深色/浅色主题，可在设置中随时关闭。
 
-- **Supported blocks**
-  - Blockquote, SuperBlock: show a left fold button.
-  - Heading, ListItem: use SiYuan's native folding; no duplicate button is added.
-  - Callout: native folding on 3.9.1 and later; the plugin adds a button on older versions such as 3.9.0.
-- **Style and interaction**
-  - Same style as the native heading fold arrow: ▼ when expanded, ▶ when collapsed.
-  - Uses SiYuan theme variables and adapts to light and dark themes.
-  - Hidden by default. Visibility uses the native gutter's actual visible icons as the single source of truth: when the native gutter shows the block's parent icon plus its first child icon, the plugin arrow appears to the left of the parent icon with the same hover-background spacing as native buttons; when the native gutter switches to a later child or hides, the arrow hides too. Gaps between blocks, the bottom of folded blocks, narrow gaps between icons and content, and insert-above/below + buttons are no longer evaluated with separate geometry rules, so the arrow always stays in sync with native icons. It never covers block icons, child block icons, the insert line or the "Insert block below" + button, and hides after the pointer leaves instead of staying on the page.
-  - After collapsing or expanding, the fold arrow and native block icons remain visible together under the pointer, instead of leaving only the fold button.
-- **State sync**
-  - Clicking the button changes SiYuan's native fold state, fully in sync with the native fold arrow and folding logic.
-  - Supports `Ctrl+Z` / `Ctrl+Y` undo and redo.
-- **Auto refresh**
-  - Updates automatically after document refresh, adding, pasting or deleting blocks, or switching pages.
-- **Setting**
-  - Can be enabled or disabled in settings; enabled by default. Disabling only hides the buttons and never modifies document content.
+## 功能
 
-## Install
+- **支持范围**
+  - 引述块（Blockquote）、超级块（SuperBlock）：显示左侧折叠按钮。
+  - 标题（Heading）、列表项（ListItem）：使用思源原生折叠，不重复添加按钮。
+  - 提示块（Callout）：3.9.1 及以上使用原生折叠；3.9.0 等旧版本由插件补充按钮。
+- **样式与交互**
+  - 与原生标题折叠箭头同风格：展开显示 ▼，折叠显示 ▶。
+  - 使用思源主题变量，自动适配深色、浅色主题。
+  - 悬停提示使用思源原生 `.tooltip` 样式与 500ms 延迟，显示在箭头左侧。
+  - 默认隐藏，显隐以原生 gutter 实际显示的块标为唯一依据：原生显示该块「父级块标 + 首个子块块标」时，插件箭头同步显示在父级块标左侧（悬停底色间距与原生按钮一致）；原生切到后续子块或隐藏时，箭头同步隐藏。块间隙、折叠块底部、原生块标与正文间的窄缝、上方/下方插入块 + 号等位置不再单独做几何判断，因此始终与原生块标同步。不遮挡块标、子块标、插入竖线及「下方插入块」+ 号；鼠标移开后隐藏，不会常驻页面。
+  - 点击折叠或展开后，指针停留处仍同时保留折叠箭头与原生块标图标，不会只剩折叠按钮。
+- **状态同步**
+  - 点击按钮直接修改思源原生折叠状态，与自带折叠箭头、折叠逻辑完全联动。
+  - 支持 `Ctrl+Z` / `Ctrl+Y` 撤销和重做。
+- **自动刷新**
+  - 文档刷新、新增、粘贴、删除块或切换页面后自动更新，无需手动刷新。
+- **设置开关**
+  - 设置中可随时开启或关闭左侧折叠按钮，默认开启，关闭后立即隐藏且不修改文档内容。
 
-1. Download and extract `package.zip` into `<SiYuan workspace>/data/plugins/siyuan-left-fold-button/`.
-2. Restart SiYuan, or enable "Left Fold Button" in Settings → Marketplace → Downloaded → Plugins.
-3. To turn it off, open Settings → Marketplace → Plugins → Left Fold Button → Settings and switch it off.
+## 安装
 
-## Build
+1. 下载并解压 `package.zip` 到 `<思源工作空间>/data/plugins/siyuan-left-fold-button/`。
+2. 重启思源，或在「设置 → 集市 → 已下载 → 插件」中启用「左侧折叠按钮」。
+3. 需要关闭时，进入「设置 → 集市 → 插件 → 左侧折叠按钮 → 设置」关闭开关。
 
-Requires Node.js 18+.
+## 构建
+
+需要 Node.js 18+。
 
 ```bash
 npm install
@@ -39,31 +42,31 @@ npm run typecheck
 npm run build
 ```
 
-- `npm run build` generates `dist/` and an installable `package.zip`.
-- For development, run `npm run dev` to rebuild automatically after editing `main.ts` or `style.css`.
+- `npm run build` 会生成 `dist/` 和可直接安装的 `package.zip`。
+- 开发时可运行 `npm run dev`，修改 `main.ts` 或 `style.css` 后自动重新打包。
 
-## Project structure
+## 目录结构
 
 ```text
 siyuan-left-fold-button/
-├── plugin.json          # Plugin manifest
-├── main.ts              # Plugin entry and logic
-├── style.css            # Button styles
-├── i18n/                # Chinese and English strings
-├── scripts/build.mjs    # Build script
+├── plugin.json          # 插件清单
+├── main.ts              # 插件入口与逻辑
+├── style.css            # 按钮样式
+├── i18n/                # 中英文文案
+├── scripts/build.mjs    # 打包脚本
 ├── package.json
 ├── tsconfig.json
 ├── env.d.ts
 ├── icon.png
-├── README.md            # English documentation
-├── README.zh-CN.md      # Chinese documentation
+├── README.md            # 中文文档（GitHub 默认展示）
+├── README.en.md         # English documentation
 ├── LICENSE
-└── dist/                # Build output (generated by npm run build)
+└── dist/                # 构建产物（npm run build 后生成）
 ```
 
-## Compatibility and notes
+## 兼容与说明
 
-- Supports SiYuan 3.9.0 and later, with light and dark themes.
-- Headings and list items always use SiYuan's native folding; starting from 3.9.1, callouts also use native folding and are skipped by the plugin.
-- Only renders fold buttons. It does not modify native folding logic or affect block icon dragging, block menus, to-do checkboxes or keyboard shortcuts.
-- Updates through official events and DOM observation; no `setInterval` polling is used.
+- 支持思源 3.9.0 及以上，兼容深色/浅色主题。
+- 标题、列表项始终使用思源原生折叠；从 3.9.1 起提示块也使用原生折叠，插件自动跳过。
+- 只刷新折叠按钮，不修改原生折叠逻辑，不影响块标拖拽、块菜单、待办复选框和快捷键。
+- 通过官方事件和 DOM 变化观察自动更新，不使用 `setInterval` 轮询。

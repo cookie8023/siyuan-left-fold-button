@@ -22,7 +22,7 @@ function prepareDist() {
 function copyStaticFiles() {
   copyIfExists(path.join(root, "plugin.json"), path.join(dist, "plugin.json"));
   copyIfExists(path.join(root, "README.md"), path.join(dist, "README.md"));
-  copyIfExists(path.join(root, "README.zh-CN.md"), path.join(dist, "README.zh-CN.md"));
+  copyIfExists(path.join(root, "README.en.md"), path.join(dist, "README.en.md"));
   copyIfExists(path.join(root, "LICENSE"), path.join(dist, "LICENSE"));
   copyIfExists(path.join(root, "icon.png"), path.join(dist, "icon.png"));
   copyIfExists(path.join(root, "i18n"), path.join(dist, "i18n"));
