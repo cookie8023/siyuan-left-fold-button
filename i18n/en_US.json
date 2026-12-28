@@ -1,6 +1,6 @@
 {
   "enableLeftFold": "Enable left gutter fold buttons",
-  "enableLeftFoldDesc": "Enable a hover fold button for blocks without native folding, such as blockquotes and superblocks. Hidden by default and shown only when hovering the first line of the block. Turning this off disables it immediately without changing document content.",
+  "enableLeftFoldDesc": "Enable a hover fold button for blocks without native folding, such as blockquotes and superblocks. Hidden by default and shown only when hovering the first line of the block (including native block icons, the block's left edge and the insert-above/below buttons), showing and hiding together with the native block icons. Turning this off disables it immediately without changing document content.",
   "collapseBlock": "Collapse",
   "expandBlock": "Expand",
   "foldFailed": "Failed to toggle fold state",

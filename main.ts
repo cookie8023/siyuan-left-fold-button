@@ -70,11 +70,15 @@ interface EditorState {
   hoverTargetId: string | null;
   /** 指针位于块边框/空隙等非内容区域时，待同步给原生 gutter 的目标子块 */
   nativeSyncRequest: NativeSyncRequest | null;
+  /** 最近一次指针位置，用于在原生 gutter 更新后按最终 DOM 重新核对悬停目标 */
+  pointerX: number | null;
+  pointerY: number | null;
   /** 上一次已知的滚动位置，用于区分真实滚动与折叠高度变化触发的同位置 scroll 事件 */
   lastScrollTop: number;
   refreshRaf: number;
   trackRaf: number;
   gutterSyncRaf: number;
+  hoverRecheckRaf: number;
   destroyed: boolean;
   disposers: Array<() => void>;
 }
@@ -347,10 +351,13 @@ export default class LeftFoldButtonPlugin extends Plugin {
       hoverBlockId: null,
       hoverTargetId: null,
       nativeSyncRequest: null,
+      pointerX: null,
+      pointerY: null,
       lastScrollTop: content.scrollTop,
       refreshRaf: 0,
       trackRaf: 0,
       gutterSyncRaf: 0,
+      hoverRecheckRaf: 0,
       destroyed: false,
       disposers: [],
     };
@@ -379,6 +386,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
       const nextScrollTop = state.content.scrollTop;
       if (nextScrollTop !== state.lastScrollTop) {
         state.lastScrollTop = nextScrollTop;
+        this.resetPointerTracking(state);
         this.setHoverBlock(state, null);
         this.setHoverTarget(state, null);
         this.setNativeSyncRequest(state, null);
@@ -427,6 +435,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
       this.handlePointerMove(state, event);
     };
     const onPointerLeave = (): void => {
+      this.resetPointerTracking(state);
       this.setHoverBlock(state, null);
       this.setHoverTarget(state, null);
       this.setNativeSyncRequest(state, null);
@@ -452,6 +461,9 @@ export default class LeftFoldButtonPlugin extends Plugin {
     if (state.refreshRaf) cancelAnimationFrame(state.refreshRaf);
     if (state.trackRaf) cancelAnimationFrame(state.trackRaf);
     if (state.gutterSyncRaf) cancelAnimationFrame(state.gutterSyncRaf);
+    if (state.hoverRecheckRaf) cancelAnimationFrame(state.hoverRecheckRaf);
+    state.pointerX = null;
+    state.pointerY = null;
     for (const dispose of state.disposers) {
       try {
         dispose();
@@ -858,22 +870,49 @@ export default class LeftFoldButtonPlugin extends Plugin {
     }
   }
 
-  /** 在左侧 gutter 或行内空白处移动时，按纵向位置匹配同一行的折叠按钮 */
-  private findButtonIdAtY(state: EditorState, clientY: number): string | null {
-    let bestId: string | null = null;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    for (const [id, record] of state.buttons) {
-      if (!record.button.isConnected) continue;
-      const rect = record.button.getBoundingClientRect();
-      if (rect.height <= 0) continue;
-      const distance = Math.abs(rect.top + rect.height / 2 - clientY);
-      // 按钮高 34px，纵向半高 17px 内视为同一行
-      if (distance <= 17 && distance < bestDistance) {
-        bestId = id;
-        bestDistance = distance;
+  /**
+   * 指针位于原生 gutter（块标、上下插入短横线、上方/下方插入块 + 号）时，
+   * 以原生 gutter 当前实际显示的原生块标为准，而不是只看指针的纵向位置：
+   * - 显示父级块标 + 首个子块标（首行）时，插件箭头也显示；
+   * - 只显示后续子块标（后续行）时，插件箭头隐藏；
+   * - 悬停在“上方插入块 / 下方插入块”+ 号上时，原生块标仍停留在首行，
+   *   此时插件箭头同样保持显示，避免与原生块标不同步。
+   */
+  private findButtonIdForNativeGutter(
+    state: EditorState,
+    gutterEl: HTMLElement,
+  ): string | null {
+    const buttons = this.getVisibleNativeButtons(gutterEl);
+    if (buttons.length === 0) return null;
+
+    for (const record of state.buttons.values()) {
+      if (!record.button.isConnected || !record.el.isConnected) continue;
+      const hasParent = buttons.some(
+        (button) =>
+          button.getAttribute("data-node-id") === record.id &&
+          button.getAttribute("data-type") === record.type,
+      );
+      if (!hasParent) continue;
+
+      if (record.type === "NodeCallout") {
+        // 旧版提示块的原生 gutter 只显示父级块标，无需再匹配内容子块
+        return record.id;
       }
+
+      const first = record.el.querySelector<HTMLElement>(
+        ":scope > [data-node-id]",
+      );
+      if (!first) return buttons.length === 1 ? record.id : null;
+      const firstId = first.getAttribute("data-node-id");
+      const firstType = first.getAttribute("data-type");
+      const hasFirstChild = buttons.some(
+        (button) =>
+          button.getAttribute("data-node-id") === firstId &&
+          button.getAttribute("data-type") === firstType,
+      );
+      if (hasFirstChild || buttons.length === 1) return record.id;
     }
-    return bestId;
+    return null;
   }
 
   /** 指针位于内容左侧空槽时，按按钮原位的横向空槽范围 + 纵向行范围匹配 */
@@ -892,10 +931,12 @@ export default class LeftFoldButtonPlugin extends Plugin {
       // 用 style.left 还原箭头未左移时的横坐标，左移空槽位于其左侧 50px（304~320px）；
       // 向右覆盖到块左边界，包含原生块标与引述竖线之间的窄缝（370~374px）
       const normalLeft = layerLeft + parseFloat(record.button.style.left || "0");
-      const blockLeft = record.el.getBoundingClientRect().left;
-      if (clientX < normalLeft - 80 || clientX > blockLeft) continue;
+      const blockRect = record.el.getBoundingClientRect();
+      if (clientX < normalLeft - 80 || clientX > blockRect.left) continue;
+      // 纵向覆盖块顶部到首行底部（含首行上方内边距），与“首行悬停”判定保持一致
+      if (clientY < blockRect.top || clientY > rect.bottom) continue;
       const distance = Math.abs(rect.top + rect.height / 2 - clientY);
-      if (distance <= 17 && distance < bestDistance) {
+      if (distance < bestDistance) {
         bestId = id;
         bestDistance = distance;
       }
@@ -903,10 +944,50 @@ export default class LeftFoldButtonPlugin extends Plugin {
     return bestId;
   }
 
-  /** 指针移动：解析当前悬停的可折叠块；停在已显示的箭头上时锁定，避免原生 gutter 消失导致箭头点不到 */
+  /** 清空指针位置追踪并取消待执行的悬停复核 */
+  private resetPointerTracking(state: EditorState): void {
+    state.pointerX = null;
+    state.pointerY = null;
+    if (state.hoverRecheckRaf) {
+      cancelAnimationFrame(state.hoverRecheckRaf);
+      state.hoverRecheckRaf = 0;
+    }
+  }
+
+  /** 指针移动：立即更新悬停目标，并在下一帧按原生 gutter 更新后的最终 DOM 复核一次 */
   private handlePointerMove(state: EditorState, event: PointerEvent): void {
     if (state.destroyed) return;
-    const target = event.target;
+    state.pointerX = event.clientX;
+    state.pointerY = event.clientY;
+    this.updateHoverTarget(state, event.target, event.clientX, event.clientY);
+
+    // pointermove 早于原生 mousemove 派发，此时原生 gutter 可能还是上一行的块标；
+    // 在下一帧（原生 gutter 已完成更新）用 elementFromPoint 重新走一遍同一套判定，
+    // 保证“折叠箭头 + 原生块标（含上方/下方插入块 + 号）”始终同时出现、同时隐藏。
+    if (state.hoverRecheckRaf) return;
+    state.hoverRecheckRaf = requestAnimationFrame(() => {
+      state.hoverRecheckRaf = 0;
+      if (
+        state.destroyed ||
+        state.pointerX === null ||
+        state.pointerY === null
+      ) {
+        return;
+      }
+      const hit = document.elementFromPoint(state.pointerX, state.pointerY);
+      if (!hit || !state.protyle.element.contains(hit)) return;
+      this.updateHoverTarget(state, hit, state.pointerX, state.pointerY);
+    });
+  }
+
+  /** 按给定指针目标解析当前悬停行与需要同步的原生 gutter 行 */
+  private updateHoverTarget(
+    state: EditorState,
+    target: EventTarget | null,
+    clientX: number,
+    clientY: number,
+  ): void {
+    if (state.destroyed) return;
     if (!(target instanceof Element)) {
       this.setHoverBlock(state, null);
       this.setHoverTarget(state, null);
@@ -933,7 +1014,11 @@ export default class LeftFoldButtonPlugin extends Plugin {
     // 原生块标按钮自身也带 data-node-id / data-type="NodeBlockquote"，
     // 若先按块选择器匹配会误把它当成块元素，导致悬停原生 99 图标时插件箭头消失。
     if (target.closest(".protyle-gutters")) {
-      this.setHoverTarget(state, this.findButtonIdAtY(state, event.clientY));
+      const gutterEl = target.closest<HTMLElement>(".protyle-gutters");
+      this.setHoverTarget(
+        state,
+        gutterEl ? this.findButtonIdForNativeGutter(state, gutterEl) : null,
+      );
       return;
     }
 
@@ -963,10 +1048,10 @@ export default class LeftFoldButtonPlugin extends Plugin {
 
         // 落在块自身边框/内边距、或提示块标题区：按首行范围判定，
         // 并把原生 gutter 同步到同一行（首行显示父级块标 + 首个子块标；后续行只显示该子块标）
-        const hit = this.isFirstLineHit(record.el, type, target, event.clientY);
+        const hit = this.isFirstLineHit(record.el, type, target, clientY);
         this.setHoverTarget(state, hit ? id : null);
         if (type !== "NodeCallout") {
-          const desired = hit ? first : this.findChildAtY(record, event.clientY);
+          const desired = hit ? first : this.findChildAtY(record, clientY);
           if (desired) {
             this.setNativeSyncRequest(state, { recordId: id, childEl: desired });
           }
@@ -984,7 +1069,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
       blockAncestor !== state.wysiwyg &&
       state.wysiwyg.contains(blockAncestor);
     if (!inContentBlock) {
-      const slotId = this.findButtonIdInLeftSlot(state, event.clientX, event.clientY);
+      const slotId = this.findButtonIdInLeftSlot(state, clientX, clientY);
       if (slotId) {
         this.setHoverTarget(state, slotId);
         const record = state.buttons.get(slotId);
@@ -1000,11 +1085,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
       }
 
       this.setHoverTarget(state, null);
-      const row = this.findRecordRowAtLeftZone(
-        state,
-        event.clientX,
-        event.clientY,
-      );
+      const row = this.findRecordRowAtLeftZone(state, clientX, clientY);
       if (row) {
         this.setNativeSyncRequest(state, {
           recordId: row.record.id,
