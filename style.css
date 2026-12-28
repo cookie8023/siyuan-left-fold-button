@@ -35,14 +35,23 @@
   background-color: transparent;
   color: var(--b3-theme-on-surface-light, currentColor);
   cursor: pointer;
-  pointer-events: auto;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* 悬停避让：鼠标移到块内容或原生 gutter 图标上时，箭头左移 50px 到原生块标
-   左侧的空白槽位（304~320px），原生“块标(326~348) + 子块标(348~370)”完全保留，
-   互不重叠、互不抢点击区域；鼠标离开后回到与原生标题折叠箭头同列的原位（354~370）。 */
+/* 仅悬停对应块时显示箭头：与原生块标同时出现，指针离开后隐藏，不再常驻页面 */
+.sfb-toggle--active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* 悬停显示时固定在原生块标左侧的空白槽位（304~320px），
+   原生“块标(326~348) + 子块标(348~370)”、插入竖线与 + 号完全保留，
+   互不重叠、互不抢点击区域。 */
 .sfb-toggle--dodge {
   transform: translateX(-50px);
 }

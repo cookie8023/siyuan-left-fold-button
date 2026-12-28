@@ -59,10 +59,12 @@ interface EditorState {
   buttons: Map<string, ButtonRecord>;
   /** 点击按钮后的短暂乐观状态，等待 DOM/事务落盘期间避免箭头回跳 */
   pendingFold: Map<string, PendingFold>;
-  /** 鼠标停在“已让位”的箭头上时锁定让位，避免原生 gutter 消失后箭头从鼠标下方移走 */
+  /** 鼠标停在当前显示的箭头上时锁定显隐，避免原生 gutter 隐藏后箭头从鼠标下方消失 */
   hoverBlockId: string | null;
-  /** 当前原生 gutter 图标实际占用到的自定义块 id（由 MutationObserver + 几何检测同步） */
-  nativeOverlapIds: Set<string>;
+  /** 当前指针所在行对应的可折叠块 id（由 pointermove 按内容或行位置解析） */
+  hoverTargetId: string | null;
+  /** 上一次已知的滚动位置，用于区分真实滚动与折叠高度变化触发的同位置 scroll 事件 */
+  lastScrollTop: number;
   refreshRaf: number;
   trackRaf: number;
   destroyed: boolean;
@@ -166,7 +168,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
       title: this.t("enableLeftFold", "启用左侧折叠按钮"),
       description: this.t(
         "enableLeftFoldDesc",
-        "为原生未提供折叠箭头的块（引述块、超级块，以及旧版中的提示块）显示与原生标题折叠箭头同样式、同位置的按钮；标题、列表项继续使用思源原生折叠。",
+        "为原生未提供折叠箭头的块（引述块、超级块，以及旧版中的提示块）启用悬停折叠按钮：默认隐藏，悬停到块上时显示与原生标题折叠箭头同样式的按钮；标题、列表项继续使用思源原生折叠。",
       ),
       direction: "row",
       createActionElement: () => {
@@ -335,7 +337,8 @@ export default class LeftFoldButtonPlugin extends Plugin {
       buttons: new Map(),
       pendingFold: new Map(),
       hoverBlockId: null,
-      nativeOverlapIds: new Set(),
+      hoverTargetId: null,
+      lastScrollTop: content.scrollTop,
       refreshRaf: 0,
       trackRaf: 0,
       destroyed: false,
@@ -361,8 +364,14 @@ export default class LeftFoldButtonPlugin extends Plugin {
     }
 
     const onScroll = (): void => {
-      // 滚动时鼠标相对块的位置已经变化，清除让位状态，避免箭头停在旧位置
-      this.setHoverBlock(state, null);
+      // 折叠导致块高度变化时，浏览器可能派发 scrollTop 未变化的 scroll 事件；
+      // 只有真正滚动才清除悬停状态，避免刚点完展开箭头就在鼠标下消失。
+      const nextScrollTop = state.content.scrollTop;
+      if (nextScrollTop !== state.lastScrollTop) {
+        state.lastScrollTop = nextScrollTop;
+        this.setHoverBlock(state, null);
+        this.setHoverTarget(state, null);
+      }
       this.scheduleTrackUpdate(state);
     };
     content.addEventListener("scroll", onScroll, { passive: true });
@@ -399,36 +408,22 @@ export default class LeftFoldButtonPlugin extends Plugin {
       layer.removeEventListener("click", onClick);
     });
 
-    // 悬停避让：
-    // 1) 原生 gutter 图标是否占用箭头原位，由 syncNativeOverlap 按真实几何判断；
-    // 2) pointermove 只负责“鼠标停在已让位箭头上时锁定位置”，避免原生图标刚消失时
-    //    箭头从鼠标下方弹回原位导致点不到。
+    // 悬停显示：
+    // 箭头默认隐藏，仅当指针悬停在受支持的可折叠块行（块内容、原生块标或左侧空槽）时显示，
+    // 并固定落在原生块标左侧的空槽（304~320px），不遮挡原生块标、子块标、插入竖线和 + 号。
+    // pointermove 只负责维护当前悬停行与“鼠标停在箭头上”的锁定，完全事件驱动，无轮询。
     const onPointerMove = (event: PointerEvent): void => {
       this.handlePointerMove(state, event);
     };
     const onPointerLeave = (): void => {
       this.setHoverBlock(state, null);
+      this.setHoverTarget(state, null);
     };
     protyleElement.addEventListener("pointermove", onPointerMove, { passive: true });
     protyleElement.addEventListener("pointerleave", onPointerLeave);
-
-    // 原生 gutter 的显示/隐藏/重排都会修改其 DOM 或内联样式（包括 3.9.1 的插入竖线、
-    // 下方插入块 + 号以及带延迟的隐藏），用 MutationObserver 事件驱动同步，不做轮询。
-    const gutterElement = protyleElement.querySelector<HTMLElement>(".protyle-gutters");
-    let gutterObserver: MutationObserver | null = null;
-    if (gutterElement) {
-      gutterObserver = new MutationObserver(() => this.syncNativeOverlap(state));
-      gutterObserver.observe(gutterElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["style", "class"],
-      });
-    }
     state.disposers.push(() => {
       protyleElement.removeEventListener("pointermove", onPointerMove);
       protyleElement.removeEventListener("pointerleave", onPointerLeave);
-      gutterObserver?.disconnect();
     });
 
     this.scheduleRefresh(state);
@@ -514,8 +509,6 @@ export default class LeftFoldButtonPlugin extends Plugin {
       state.trackRaf = 0;
       if (state.destroyed) return;
       this.updateTrack(state);
-      // 滚动/重排后按钮位置变化，按最新几何重新同步一次避让状态
-      this.syncNativeOverlap(state);
     });
   }
 
@@ -616,15 +609,13 @@ export default class LeftFoldButtonPlugin extends Plugin {
         record.button.remove();
         state.buttons.delete(id);
         state.pendingFold.delete(id);
-        state.nativeOverlapIds.delete(id);
         if (state.hoverBlockId === id) state.hoverBlockId = null;
+        if (state.hoverTargetId === id) state.hoverTargetId = null;
       }
     }
 
     state.layer.classList.toggle("sfb-gutter-layer--empty", nextIds.size === 0);
     this.updateTrack(state);
-    // 按钮位置更新后，立刻按原生 gutter 当前可见图标重新同步让位状态
-    this.syncNativeOverlap(state);
   }
 
   private createButton(id: string, type: FoldableType): HTMLButtonElement {
@@ -675,26 +666,16 @@ export default class LeftFoldButtonPlugin extends Plugin {
   }
 
   // ---------------------------------------------------------------------------
-  // 悬停避让：让原生块标、子块标始终保留各自的位置和功能
+  // 悬停显示：默认隐藏箭头，仅在悬停到受支持块所在行时显示在原生块标左侧空槽
   // ---------------------------------------------------------------------------
 
-  /** 思源“完整块标/常显 gutter”模式：原生图标一直显示，箭头需要常驻左侧空槽 */
-  private isFullGutter(): boolean {
-    const appearance = (
-      window as unknown as {
-        siyuan?: { config?: { appearance?: { fullGutter?: boolean; blockGutterMode?: boolean } } };
-      }
-    ).siyuan?.config?.appearance;
-    return Boolean(appearance?.fullGutter ?? appearance?.blockGutterMode);
-  }
-
-  /** 刷新单个箭头的让位状态：原生图标占用原位、鼠标锁定或常显 gutter 模式时左移 */
+  /** 刷新单个箭头的显隐与位置：仅当前悬停行或指针停留的箭头显示，并固定在原生图标左侧空槽 */
   private updateButtonDodge(state: EditorState, record: ButtonRecord): void {
-    const shouldDodge =
-      state.hoverBlockId === record.id ||
-      state.nativeOverlapIds.has(record.id) ||
-      this.isFullGutter();
-    record.button.classList.toggle("sfb-toggle--dodge", shouldDodge);
+    const active =
+      state.hoverBlockId === record.id || state.hoverTargetId === record.id;
+    // --active 控制显隐与可点击，--dodge 负责左移到原生块标左侧空槽（304~320px）
+    record.button.classList.toggle("sfb-toggle--active", active);
+    record.button.classList.toggle("sfb-toggle--dodge", active);
   }
 
   private setHoverBlock(state: EditorState, id: string | null): void {
@@ -714,88 +695,109 @@ export default class LeftFoldButtonPlugin extends Plugin {
     }
   }
 
-  /**
-   * 根据原生 gutter 图标的真实可见几何，计算哪些自定义块的箭头原位被占用。
-   * 只要原生图标（块标、子块标，以及 3.9.1 的插入竖线/下方插入块 + 号）横向落在
-   * 箭头原位（354~370px）且纵向同一行，就让该行箭头左移，因此无论原生 gutter 是
-   * 悬停显示、切到插入 + 号还是延迟隐藏，都不会出现箭头与原生图标重叠。
-   */
-  private syncNativeOverlap(state: EditorState): void {
-    if (state.destroyed) return;
-    const nextIds = new Set<string>();
-    const gutters = state.protyle.element.querySelector<HTMLElement>(".protyle-gutters");
-    const layerVisible = state.layer.style.display !== "none";
+  private setHoverTarget(state: EditorState, id: string | null): void {
+    const nextId = id && state.buttons.has(id) ? id : null;
+    if (state.hoverTargetId === nextId) return;
 
-    if (gutters && layerVisible && state.buttons.size > 0) {
-      const layerRect = state.layer.getBoundingClientRect();
-      const nativeRects: DOMRect[] = [];
-      for (const nativeButton of Array.from(gutters.querySelectorAll<HTMLElement>("button"))) {
-        if (nativeButton.offsetWidth === 0 || nativeButton.offsetHeight === 0) continue;
-        const style = getComputedStyle(nativeButton);
-        if (style.display === "none" || style.visibility === "hidden") continue;
-        const rect = nativeButton.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) nativeRects.push(rect);
-      }
+    const previousId = state.hoverTargetId;
+    state.hoverTargetId = nextId;
 
-      if (nativeRects.length > 0) {
-        for (const [id, record] of state.buttons) {
-          const buttonRect = record.button.getBoundingClientRect();
-          if (buttonRect.height <= 0) continue;
-          // 用 style.left 计算“原位”横坐标：transform 让位不会影响这里的判断，避免状态抖动
-          const normalLeft = layerRect.left + parseFloat(record.button.style.left || "0");
-          const normalRight = normalLeft + buttonRect.width;
-          const overlaps = nativeRects.some((nativeRect) => {
-            const verticalOverlap =
-              Math.min(buttonRect.bottom, nativeRect.bottom) -
-              Math.max(buttonRect.top, nativeRect.top);
-            if (verticalOverlap <= 4) return false;
-            const horizontalOverlap =
-              Math.min(normalRight, nativeRect.right) -
-              Math.max(normalLeft, nativeRect.left);
-            return horizontalOverlap > 4;
-          });
-          if (overlaps) nextIds.add(id);
-        }
-      }
+    if (previousId) {
+      const previous = state.buttons.get(previousId);
+      if (previous) this.updateButtonDodge(state, previous);
     }
-
-    const changed = new Set<string>();
-    for (const id of state.nativeOverlapIds) {
-      if (!nextIds.has(id)) changed.add(id);
-    }
-    for (const id of nextIds) {
-      if (!state.nativeOverlapIds.has(id)) changed.add(id);
-    }
-    if (changed.size === 0) return;
-
-    state.nativeOverlapIds = nextIds;
-    for (const id of changed) {
-      const record = state.buttons.get(id);
-      if (record) this.updateButtonDodge(state, record);
+    if (nextId) {
+      const next = state.buttons.get(nextId);
+      if (next) this.updateButtonDodge(state, next);
     }
   }
 
-  /** pointermove 只维护“鼠标位于已让位箭头上”的锁定；原生图标占用由 MutationObserver 驱动 */
+  /** 在左侧 gutter 或行内空白处移动时，按纵向位置匹配同一行的折叠按钮 */
+  private findButtonIdAtY(state: EditorState, clientY: number): string | null {
+    let bestId: string | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const [id, record] of state.buttons) {
+      if (!record.button.isConnected) continue;
+      const rect = record.button.getBoundingClientRect();
+      if (rect.height <= 0) continue;
+      const distance = Math.abs(rect.top + rect.height / 2 - clientY);
+      // 按钮高 34px，纵向半高 17px 内视为同一行
+      if (distance <= 17 && distance < bestDistance) {
+        bestId = id;
+        bestDistance = distance;
+      }
+    }
+    return bestId;
+  }
+
+  /** 指针位于内容左侧空槽时，按按钮原位的横向空槽范围 + 纵向行范围匹配 */
+  private findButtonIdInLeftSlot(
+    state: EditorState,
+    clientX: number,
+    clientY: number,
+  ): string | null {
+    let bestId: string | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    const layerLeft = state.layer.getBoundingClientRect().left;
+    for (const [id, record] of state.buttons) {
+      if (!record.button.isConnected) continue;
+      const rect = record.button.getBoundingClientRect();
+      if (rect.height <= 0) continue;
+      // 用 style.left 还原箭头未左移时的横坐标，左移空槽位于其左侧 50px（304~320px）
+      const normalLeft = layerLeft + parseFloat(record.button.style.left || "0");
+      if (clientX < normalLeft - 80 || clientX > normalLeft - 20) continue;
+      const distance = Math.abs(rect.top + rect.height / 2 - clientY);
+      if (distance <= 17 && distance < bestDistance) {
+        bestId = id;
+        bestDistance = distance;
+      }
+    }
+    return bestId;
+  }
+
+  /** 指针移动：解析当前悬停的可折叠块；停在已显示的箭头上时锁定，避免原生 gutter 消失导致箭头点不到 */
   private handlePointerMove(state: EditorState, event: PointerEvent): void {
     if (state.destroyed) return;
     const target = event.target;
     if (!(target instanceof Element)) {
       this.setHoverBlock(state, null);
+      this.setHoverTarget(state, null);
       return;
     }
 
     const toggle = target.closest<HTMLElement>(".sfb-toggle");
-    if (toggle && state.layer.contains(toggle) && toggle.classList.contains("sfb-toggle--dodge")) {
-      // 鼠标从原生图标一侧移到已经让位的箭头上：锁定让位，保证箭头不会从光标下弹走
+    if (toggle && state.layer.contains(toggle)) {
       const id = toggle.getAttribute("data-node-id");
       if (id && state.buttons.has(id)) {
         this.setHoverBlock(state, id);
+        this.setHoverTarget(state, id);
         return;
       }
     }
-    // 其他位置（包括从左侧空白处直接移到原位箭头上）：不锁定，保持原位可点击；
-    // 若原生图标实际显示并占用原位，syncNativeOverlap 会单独触发避让
+
     this.setHoverBlock(state, null);
+
+    // 指针位于块内容上：从内到外取最近一个由插件负责的可折叠块
+    let block = target.closest<HTMLElement>(FOLDABLE_SELECTOR);
+    while (block) {
+      const id = block.getAttribute("data-node-id");
+      if (id && state.buttons.has(id)) {
+        this.setHoverTarget(state, id);
+        return;
+      }
+      block = block.parentElement?.closest<HTMLElement>(FOLDABLE_SELECTOR) ?? null;
+    }
+
+    // 指针位于原生 gutter 或内容左侧空槽：按纵向位置匹配同一行按钮。
+    // 普通段落、标题、列表等内容区域不按行兜底，避免误显示相邻块的箭头。
+    if (target.closest(".protyle-gutters")) {
+      this.setHoverTarget(state, this.findButtonIdAtY(state, event.clientY));
+      return;
+    }
+    this.setHoverTarget(
+      state,
+      this.findButtonIdInLeftSlot(state, event.clientX, event.clientY),
+    );
   }
 
   // ---------------------------------------------------------------------------

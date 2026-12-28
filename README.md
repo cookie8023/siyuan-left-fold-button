@@ -2,7 +2,7 @@
 
 Add a left-side fold button for blocks in SiYuan that have no native fold arrow, such as blockquotes and superblocks.
 
-Click to collapse or expand. The button matches the native heading fold arrow and stays in sync with SiYuan's native fold state. It moves aside on hover so native block icons and insert buttons stay usable. Supports light and dark themes and can be turned off in settings.
+Click to collapse or expand. The button matches the native heading fold arrow and stays in sync with SiYuan's native fold state. The button is hidden by default and appears to the left of the native block icons on hover, so it never covers block icons or insert buttons. Supports light and dark themes and can be turned off in settings.
 
 ## Features
 
@@ -11,9 +11,9 @@ Click to collapse or expand. The button matches the native heading fold arrow an
   - Heading, ListItem: use SiYuan's native folding; no duplicate button is added.
   - Callout: native folding on 3.9.1 and later; the plugin adds a button on older versions such as 3.9.0.
 - **Style and interaction**
-  - Same position and style as the native heading fold arrow: ▼ when expanded, ▶ when collapsed.
+  - Same style as the native heading fold arrow: ▼ when expanded, ▶ when collapsed.
   - Uses SiYuan theme variables and adapts to light and dark themes.
-  - Moves to the left of the native block icon on hover, so block icons, child block icons, the insert line and the "Insert block below" + button are never covered; returns to its original position after the pointer leaves.
+  - Hidden by default; appears in the empty slot to the left of native block icons only when hovering a supported block. It never covers block icons, child block icons, the insert line or the "Insert block below" + button, and hides after the pointer leaves instead of staying on the page.
 - **State sync**
   - Clicking the button changes SiYuan's native fold state, fully in sync with the native fold arrow and folding logic.
   - Supports `Ctrl+Z` / `Ctrl+Y` undo and redo.

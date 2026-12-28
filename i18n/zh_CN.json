@@ -1,6 +1,6 @@
 {
   "enableLeftFold": "启用左侧折叠按钮",
-  "enableLeftFoldDesc": "为没有原生折叠箭头的块（引述块、超级块等）显示折叠按钮。关闭后立即隐藏按钮，不修改文档内容。",
+  "enableLeftFoldDesc": "为没有原生折叠箭头的块（引述块、超级块等）启用悬停折叠按钮：默认隐藏，悬停到块上时显示。关闭后立即禁用，不修改文档内容。",
   "collapseBlock": "折叠",
   "expandBlock": "展开",
   "foldFailed": "切换折叠状态失败",
