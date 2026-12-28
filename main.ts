@@ -67,6 +67,7 @@ interface EditorState {
   lastScrollTop: number;
   refreshRaf: number;
   trackRaf: number;
+  gutterSyncRaf: number;
   destroyed: boolean;
   disposers: Array<() => void>;
 }
@@ -341,6 +342,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
       lastScrollTop: content.scrollTop,
       refreshRaf: 0,
       trackRaf: 0,
+      gutterSyncRaf: 0,
       destroyed: false,
       disposers: [],
     };
@@ -439,6 +441,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
     state.resizeObserver?.disconnect();
     if (state.refreshRaf) cancelAnimationFrame(state.refreshRaf);
     if (state.trackRaf) cancelAnimationFrame(state.trackRaf);
+    if (state.gutterSyncRaf) cancelAnimationFrame(state.gutterSyncRaf);
     for (const dispose of state.disposers) {
       try {
         dispose();
@@ -676,6 +679,71 @@ export default class LeftFoldButtonPlugin extends Plugin {
     // --active 控制显隐与可点击，--dodge 负责左移到原生块标左侧空槽（304~320px）
     record.button.classList.toggle("sfb-toggle--active", active);
     record.button.classList.toggle("sfb-toggle--dodge", active);
+    // 指针停在箭头上时，折叠/展开事务可能把原生 gutter 隐藏；
+    // 主动让原生 gutter 重新渲染，保持“折叠箭头 + 原生块标”始终同时显示。
+    if (active && state.hoverBlockId === record.id) {
+      this.scheduleNativeGutterSync(state);
+    }
+  }
+
+  private scheduleNativeGutterSync(state: EditorState): void {
+    if (state.destroyed || state.gutterSyncRaf) return;
+    state.gutterSyncRaf = requestAnimationFrame(() => {
+      state.gutterSyncRaf = 0;
+      if (state.destroyed) return;
+      this.ensureNativeGutterVisible(state);
+    });
+  }
+
+  /**
+   * 指针停留在插件箭头上时，若原生 gutter 因折叠事务被隐藏，
+   * 调用思源原生 gutter.render 重新显示当前块的原生块标，避免只剩折叠箭头。
+   */
+  private ensureNativeGutterVisible(state: EditorState): void {
+    if (state.destroyed || !this.enabled) return;
+    const id = state.hoverBlockId;
+    if (!id) return;
+    const record = state.buttons.get(id);
+    if (!record || !record.el.isConnected) return;
+    const gutter = state.protyle.gutter;
+    if (!gutter || !gutter.element) return;
+
+    const element = gutter.element;
+    const nativeButtons = element.querySelectorAll("button");
+    const blockIds = new Set<string>([id]);
+    record.el.querySelectorAll<HTMLElement>("[data-node-id]").forEach((node) => {
+      const nodeId = node.getAttribute("data-node-id");
+      if (nodeId) blockIds.add(nodeId);
+    });
+    const hasCurrentBlockButton = Array.from(nativeButtons).some((button) => {
+      const nodeId = button.getAttribute("data-node-id");
+      if (!nodeId || !blockIds.has(nodeId)) return false;
+      const rect = button.getBoundingClientRect();
+      const style = window.getComputedStyle(button);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== "none" &&
+        style.visibility !== "hidden"
+      );
+    });
+    const hidden =
+      element.classList.contains("fn__none") || !hasCurrentBlockButton;
+    if (!hidden) return;
+
+    const target =
+      record.el.querySelector<HTMLElement>(":scope > [data-node-id]") ?? record.el;
+    const wasHidden = element.classList.contains("fn__none");
+    if (wasHidden) element.classList.remove("fn__none");
+    try {
+      gutter.render(state.protyle, target, target);
+      if (!element.querySelector("button") && wasHidden) {
+        element.classList.add("fn__none");
+      }
+    } catch (error) {
+      if (wasHidden) element.classList.add("fn__none");
+      console.warn("[left-fold-button] 恢复原生 gutter 失败：", error);
+    }
   }
 
   private setHoverBlock(state: EditorState, id: string | null): void {
@@ -915,7 +983,16 @@ export default class LeftFoldButtonPlugin extends Plugin {
         state.pendingFold.delete(id);
         this.scheduleRefresh(state);
       }
+      // 折叠事务完成后原生 gutter 可能延迟隐藏，多次轻量补同步，确保指针仍在箭头上时原生块标不消失
+      if (state.hoverBlockId === id) this.scheduleNativeGutterSync(state);
     }, 1350);
+
+    for (const delay of [80, 220, 400]) {
+      window.setTimeout(() => {
+        if (state.destroyed || state.hoverBlockId !== id) return;
+        this.scheduleNativeGutterSync(state);
+      }, delay);
+    }
   }
 
   private handleToggleError(state: EditorState, id: string, error: unknown): void {
