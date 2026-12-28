@@ -602,11 +602,14 @@ export default class LeftFoldButtonPlugin extends Plugin {
   private createButton(id: string, type: FoldableType): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "sfb-toggle";
+    // 复用思源 ariaLabel 机制：使用原生 .tooltip 样式与 500ms 延迟，而不是浏览器默认 title 提示
+    button.className = "sfb-toggle ariaLabel";
     button.tabIndex = -1;
     button.draggable = false;
     button.dataset.nodeId = id;
     button.dataset.blockType = type;
+    button.dataset.delay = "500";
+    button.dataset.position = "4west";
 
     // 复用思源原生折叠按钮的 #iconPlay SVG 图标，保证字形、大小、颜色完全一致
     const svg = document.createElementNS(SVG_NS, "svg");
@@ -627,7 +630,7 @@ export default class LeftFoldButtonPlugin extends Plugin {
     button.dataset.folded = folded ? "true" : "false";
     button.setAttribute("aria-expanded", folded ? "false" : "true");
     button.setAttribute("aria-label", label);
-    button.title = label;
+    button.removeAttribute("title");
   }
 
   // ---------------------------------------------------------------------------
