@@ -33,7 +33,7 @@
   -webkit-user-select: none;
 }
 
-/* 仅当原生 gutter 显示该块首行块标时显示箭头：位置由原生块标实时矩形决定，紧贴其左侧 */
+/* 仅当原生 gutter 显示该块首行块标时显示箭头：位置由原生块标实时矩形决定，悬停底色间距与原生按钮一致 */
 .sfb-toggle--active {
   opacity: 1;
   visibility: visible;

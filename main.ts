@@ -12,10 +12,12 @@ const STORAGE_NAME = "left-fold-button-config";
 
 /**
  * 折叠按钮几何与思源原生 gutter 折叠按钮保持一致：
- * 按钮 16×34，显示时紧贴原生父级块标左侧。
+ * 按钮 16×34，悬停底色 20×20；位于原生父级块标左侧，两个 20×20 悬停底色之间保留原生按钮同款的 2px 间距。
  */
 const BUTTON_WIDTH = 16;
 const BUTTON_HEIGHT = 34;
+const NATIVE_HOVER_SIZE = 20;
+const NATIVE_HOVER_GAP = 2;
 
 /** 需要插件补折叠按钮的块类型：标题、列表项等原生已有折叠入口的块不再添加 */
 type FoldableType = "NodeBlockquote" | "NodeCallout" | "NodeSuperBlock";
@@ -775,8 +777,17 @@ export default class LeftFoldButtonPlugin extends Plugin {
     const parentRect = parentButton.getBoundingClientRect();
     if (parentRect.width <= 0 || parentRect.height <= 0) return;
 
-    // 箭头紧贴原生父级块标左侧，纵向与原生块标中心对齐；不留空隙，避免鼠标移向箭头时原生块标先消失
-    const left = parentRect.left - layerRect.left - BUTTON_WIDTH;
+    // 箭头悬停底色（20×20）与原生父级块标悬停底色之间保持 2px 间距，
+    // 与原生相邻块标按钮（如引述块 99 与段落 ¶）的悬停底色间距一致
+    const parentHoverInset = Math.max(0, (parentRect.width - NATIVE_HOVER_SIZE) / 2);
+    const buttonHoverOverflow = (NATIVE_HOVER_SIZE - BUTTON_WIDTH) / 2;
+    const left =
+      parentRect.left -
+      layerRect.left +
+      parentHoverInset -
+      NATIVE_HOVER_SIZE -
+      NATIVE_HOVER_GAP +
+      buttonHoverOverflow;
     const top =
       parentRect.top - layerRect.top + (parentRect.height - BUTTON_HEIGHT) / 2;
     record.button.style.left = `${left}px`;
